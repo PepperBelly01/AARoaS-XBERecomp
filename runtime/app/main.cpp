@@ -10,6 +10,7 @@
 #include <timeapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cwchar>
@@ -21,6 +22,7 @@
 #include "app/app.h"
 #include "core/input.h"
 #include "core/log.h"
+#include "core/report.h"
 #include "gpu/backend.h"
 #include "image_symbols.h"
 #include "kernel/kernel.h"
@@ -77,6 +79,18 @@ LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* e) {
                       e ? &info : nullptr, nullptr, nullptr);
     CloseHandle(f);
     logx::Flush();
+    // once: the report zip for a GitHub issue, the player's choice (core/report.cpp)
+    static std::atomic<bool> asked{false};
+    if (!asked.exchange(true)) {
+        if (g_hwnd) ShowWindow(g_hwnd, SW_MINIMIZE);  // a borderless window on top would hide the box
+        std::wstring text = std::wstring(kGame.short_title) +
+                            L" crashed.\n\nMake a bug report? A zip with the logs and the crash dump goes on your Desktop "
+                            L"(the logs have your Windows user name taken out; the crash dump is the program's memory), "
+                            L"and the project's issue page opens to attach it to.";
+        if (MessageBoxW(nullptr, text.c_str(), kGame.short_title, MB_YESNO | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND) ==
+            IDYES)
+            report::Create();
+    }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -138,6 +152,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             d3d::TraceFrame();
             dsound::DumpRecentSound();  // and the last sound events and files opened (missing dialogue)
             kernel::DumpRecentFiles();
+            kernel::DumpThreads();  // where each game thread is (a freeze)
             return 0;
         }
         if (wp == VK_ESCAPE && input::CapturingKey()) {  // cancels a rebinding, the overlay stays
@@ -344,6 +359,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                     MB_ICONERROR);
         return 1;
     }
+    report::Start();  // freeze watchdog and the status line each minute
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

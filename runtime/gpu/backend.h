@@ -76,4 +76,8 @@ inline std::atomic<uint64_t> g_perf_sync_late{0}, g_perf_sync_block{0};  // read
 // F3: save the next frame, every draw and target, under diag::CaptureDir
 inline std::atomic<bool> g_capture{false};
 
+// the GPU's local memory in use and the budget Windows gives the game, in bytes; false before the device exists
+// (core/report.cpp's status line: textures turning white when it runs out)
+bool VideoMemory(uint64_t& used, uint64_t& budget);
+
 }  // namespace gpu

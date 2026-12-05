@@ -233,3 +233,15 @@ bool RunApcs(Thread& t) {
 }
 
 }  // namespace kernel
+
+namespace kernel {
+// F9 and the freeze watchdog (core/report.cpp): every guest thread's stack (return addresses into game code), for
+// finding where a frozen game waits. A thread that is running changes under the read, a blocked one holds still.
+void DumpThreads() {
+    for (const ThreadRef& t : Threads()) {
+        if (!t || !t->ctx) continue;
+        LOGR("thread %X: guest stack", t->id);
+        LogGuestStack(*t->ctx, 160);
+    }
+}
+}  // namespace kernel

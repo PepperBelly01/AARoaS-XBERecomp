@@ -71,4 +71,5 @@ const app::GameInfo app::kGame = {
     .ui = nullptr,
     .pad = StancePad,  // stance.cpp
     .rumble = nullptr,
+    .issues = L"https://github.com/PepperBelly01/AARoaS-XBERecomp/issues/new",  // F10's Bug Report (core/report.cpp)
 };
