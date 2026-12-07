@@ -23,6 +23,7 @@
 #include "app/app.h"
 #include "audio/audio.h"
 #include "core/input.h"
+#include "core/log.h"
 #include "core/report.h"
 
 namespace app {
@@ -34,7 +35,7 @@ Settings g_draft;          // what the overlay shows and changes; Apply makes it
 int g_tab = 0;             // 0 Recomp Settings, 1 Mouse and Keyboard, 2 Controller
 int g_bind_row = -1;       // the key row and slot waiting for a key
 int g_bind_slot = 0;
-const char* g_hint = "";   // the row under the mouse or the keyboard's, shown under the list
+bool g_quit_armed = false;  // Quit Game clicked once: the next click on it closes the game
 std::vector<Mode> g_modes;  // read when the overlay opens: a mode list takes a moment to enumerate
 
 constexpr ImU32 kPanel = IM_COL32(16, 18, 14, 228);
@@ -106,8 +107,23 @@ void Section(const char* name) {
     ImGui::Dummy({w, h + Em() * 0.3f});
 }
 
-// "(?)" after a row's label, its description in a tooltip under the mouse (it is also shown under the list for the
-// row the keyboard or controller is on)
+// a tooltip under the mouse, in the overlay's colours
+void Tip(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(IM_COL32(24, 27, 20, 245)));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(kBorder));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {Em() * 0.6f, Em() * 0.45f});
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(Em() * 24);
+    ImGui::TextUnformatted(text);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
+}
+
+// "(?)" after a row's label, its description in a tooltip while the mouse is on it (only there: shown under the list
+// too it was cut off; user 2026-12-07)
 void HelpMark(const char* label, const char* hint, ImVec2 row, float h) {
     if (!hint || !*hint) return;
     ImVec2 size = ImGui::CalcTextSize(Upper(label).c_str());
@@ -115,18 +131,7 @@ void HelpMark(const char* label, const char* hint, ImVec2 row, float h) {
     ImVec2 mark = ImGui::CalcTextSize("(?)");
     bool over = ImGui::IsMouseHoveringRect(at, {at.x + mark.x, at.y + mark.y}, false) && ImGui::IsWindowHovered();
     ImGui::GetWindowDrawList()->AddText(at, over ? kHeader : kDim, "(?)");
-    if (!over) return;
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(IM_COL32(24, 27, 20, 245)));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(kBorder));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {Em() * 0.6f, Em() * 0.45f});
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
-    ImGui::BeginTooltip();
-    ImGui::PushTextWrapPos(Em() * 24);
-    ImGui::TextUnformatted(hint);
-    ImGui::PopTextWrapPos();
-    ImGui::EndTooltip();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(2);
+    if (over) Tip(hint);
 }
 
 // an arrow box, pointing left or right; true when clicked
@@ -152,7 +157,6 @@ int Stepper(const char* label, const std::string& value, const char* hint) {
     int step = 0;
     if (ImGui::Selectable("##row", false, ImGuiSelectableFlags_AllowOverlap, {w, h})) step = 1;
     bool focused = ImGui::IsItemFocused();
-    if (ImGui::IsItemHovered() || focused) g_hint = hint;
     if (focused && ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) step = -1;
     if (focused && ImGui::IsKeyPressed(ImGuiKey_RightArrow)) step = 1;
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -217,9 +221,9 @@ void KeyRow(int row) {
             }
         }
         bool on = ImGui::IsItemHovered() || ImGui::IsItemFocused() || waiting;
-        if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
-            g_hint = "Click or Enter, then press a key or mouse button to bind it. Right click or Delete clears it. "
-                     "Escape cancels.";
+        if (ImGui::IsItemHovered() && !waiting)
+            Tip("Click or Enter, then press a key or mouse button to bind it. Right click or Delete clears it. "
+                "Escape cancels.");
         if (ImGui::IsItemFocused() && !waiting && ImGui::IsKeyPressed(ImGuiKey_Delete)) g_draft.keys[size_t(row)][size_t(s)] = 0;
         dl->AddRectFilled(at, {at.x + size.x, at.y + size.y}, on ? kSlotOn : kSlot);
         std::string name = waiting ? "PRESS A KEY" : input::KeyName(g_draft.keys[size_t(row)][size_t(s)]);
@@ -376,6 +380,17 @@ void DrawRecomp() {
                                      {audio::kOutputSurround, "5.1 Surround"},
                                      {audio::kOutputMono, "Mono"}},
           "Automatic follows the speakers Windows has set up.");
+    if (kGame.sound_category) {
+        std::vector<Choice> percents;
+        for (uint32_t p = 0; p <= 100; p += 5) percents.push_back({p, std::to_string(p) + "%"});
+        Cycle("Effects Volume", s.volume_effects, percents,
+              "Gunfire, explosions, impacts, vehicles, aircraft, footsteps and the menu's sounds. 100% is the game's own.");
+        Cycle("Ambient Volume", s.volume_ambient, percents,
+              "Each map's background sounds: rain, birds, wind, fires and idling engines. 100% is the game's own.");
+        Cycle("Voice Volume", s.volume_voice, percents,
+              "The instructors', your team's and the enemy's voices, the radio included. 100% is the game's own.");
+        Cycle("Music Volume", s.volume_music, percents, "The menu and mission music and its stingers. 100% is the game's own.");
+    }
 
     Section("General");
     Toggle("Pause On Focus Loss", s.pause_on_focus_loss,
@@ -495,6 +510,10 @@ void ResetTab() {
         s.persistent_bodies = d.persistent_bodies;
         s.weapon_tuning = d.weapon_tuning;
         s.audio_output = d.audio_output;
+        s.volume_effects = d.volume_effects;
+        s.volume_ambient = d.volume_ambient;
+        s.volume_voice = d.volume_voice;
+        s.volume_music = d.volume_music;
     } else if (g_tab == 1) {
         s.mouse_x = d.mouse_x;
         s.mouse_y = d.mouse_y;
@@ -531,6 +550,7 @@ void Close() {
     input::CancelKeyCapture();
     g_bind_row = -1;
     g_open = false;
+    g_quit_armed = false;  // Quit Game asks again next time
 }
 
 // a footer or tab button; true when clicked
@@ -540,7 +560,9 @@ bool PanelButton(const char* label, ImVec2 at, ImVec2 size, ImU32 fill, ImU32 ho
     bool on = ImGui::IsItemHovered() || ImGui::IsItemFocused();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(at, {at.x + size.x, at.y + size.y}, on ? hover : fill);
-    CenteredText(dl, at, {at.x + size.x, at.y + size.y}, text, label);
+    std::string shown = label;  // an id after ## is not shown, as ImGui's own labels
+    shown = shown.substr(0, shown.find("##"));
+    CenteredText(dl, at, {at.x + size.x, at.y + size.y}, text, shown);
     return clicked;
 }
 
@@ -594,7 +616,6 @@ void ToggleMenu() {
     }
     g_modes = Resolutions();
     g_draft = Get();
-    g_hint = "";
     g_open = true;
 }
 
@@ -657,7 +678,6 @@ void DrawMenu(double fps) {
     float foot_h = std::round(em * 1.45f);
     float list_h = pos.y + size.y - y - foot_h - em * 2.6f;
     ImGui::SetCursorScreenPos({pos.x + pad, y});
-    g_hint = "";
     ImGui::BeginChild("##list", {inner_w, list_h}, ImGuiChildFlags_None, ImGuiWindowFlags_NoSavedSettings);
     ImGui::PushItemWidth(-1);
     if (g_tab == 0) DrawRecomp();
@@ -669,33 +689,33 @@ void DrawMenu(double fps) {
     float list_bottom = y + list_h;
     dl->AddLine({pos.x + pad, list_bottom}, {pos.x + pad + inner_w, list_bottom}, kLine, 1.0f);
 
-    // footer: the row's hint, Bug Report, Back, Defaults, Apply
+    // footer: Quit Game, Bug Report, Back, Defaults, Apply; the two on the left tell what they do in a tooltip
     float fy = pos.y + size.y - foot_h - em * 1.3f;
-    float bw = std::round(inner_w * 0.16f), gap = std::round(em * 0.35f);
+    // each button wide enough for its longest label with a margin
+    float bw = std::round(std::max(inner_w * 0.12f, ImGui::CalcTextSize("Confirm Quit").x + em * 1.6f));
+    float gap = std::round(em * 0.35f);
     float bx = pos.x + pad + inner_w - bw * 3 - gap * 2;
     float rx = bx - bw - gap * 3;  // Bug Report, set apart from the settings' buttons
+    float qx = rx - bw - gap;      // Quit Game, beside it
+    if (ImGui::IsMouseHoveringRect({qx, fy}, {qx + bw, fy + foot_h}))
+        Tip(g_quit_armed ? "Click again to close the game. Progress since your last save is lost."
+                         : "Closes the game, after a second click to confirm. Progress since your last save is lost.");
     if (ImGui::IsMouseHoveringRect({rx, fy}, {rx + bw, fy + foot_h}))
-        g_hint = "Makes a zip on your Desktop with the game's logs, settings and newest crash dump (your Windows user name "
-                 "taken out of the logs) and opens the project's issue page: attach it there and say what happened.";
-    {
-        // the hint wrapped by hand into the space left of the buttons
-        std::string hint = g_hint;
-        float max_w = rx - em - (pos.x + pad);
-        float ty = list_bottom + em * 0.45f;
-        while (!hint.empty() && ty + em <= fy + foot_h + em * 0.2f) {
-            size_t cut = hint.size();
-            while (ImGui::CalcTextSize(hint.substr(0, cut).c_str()).x > max_w) {
-                size_t space = hint.rfind(' ', cut - 1);
-                if (space == std::string::npos || space == 0) break;
-                cut = space;
-            }
-            Text(dl, {pos.x + pad, ty}, kDim, hint.substr(0, cut));
-            hint = cut < hint.size() ? hint.substr(cut + 1) : "";
-            ty += em * 1.15f;
-        }
-    }
+        Tip("Makes a zip on your Desktop with the game's logs, settings and newest crash dump (your Windows user name "
+            "taken out of the logs) and opens the project's issue page: attach it there and say what happened.");
     bool changed = !(g_draft == Get());
     bool close = false;
+    // Quit Game: a first click arms it (red, Confirm Quit), a second closes the window as its close button does
+    if (PanelButton(g_quit_armed ? "Confirm Quit##quit" : "Quit Game##quit", {qx, fy}, {bw, foot_h},
+                    g_quit_armed ? IM_COL32(150, 48, 40, 255) : kButton, g_quit_armed ? IM_COL32(180, 60, 48, 255) : kButtonOn,
+                    kText)) {
+        if (g_quit_armed) {
+            LOGR("Quit Game (the F10 overlay)");
+            close = true;
+            PostMessageW(static_cast<HWND>(Window()), WM_CLOSE, 0, 0);
+        }
+        g_quit_armed = !g_quit_armed;
+    }
     if (PanelButton("Back", {bx, fy}, {bw, foot_h}, kButton, kButtonOn, kText)) close = true;
     if (PanelButton("Defaults", {bx + bw + gap, fy}, {bw, foot_h}, kButton, kButtonOn, kText)) ResetTab();
     if (PanelButton("Apply", {bx + (bw + gap) * 2, fy}, {bw, foot_h}, kButton, kButtonOn, changed ? kText : kDim) &&

@@ -71,6 +71,9 @@ struct Settings {
     bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS
     uint32_t audio_output = 0;         // audio::kOutputAuto, Stereo, Surround or Mono
+    // each kind of sound's level in percent (audio::SoundCategory, sorted by GameInfo::sound_category), 100 the
+    // game's own. No reverb: AARoaS sets its I3DL2 reverb silent (-10000 mB, F9 measured nothing)
+    uint32_t volume_effects = 100, volume_ambient = 100, volume_voice = 100, volume_music = 100;
     std::string join_ip;                   // co-op: a host past the LAN the system link search also asks
     bool operator==(const Settings&) const = default;
 };
@@ -164,6 +167,9 @@ struct GameInfo {
     // (gpu/screen2d.h)
     bool screen_2d = false;
     bool skip_intros = false;  // the game's hooks skip its boot movies with Settings::skip_intros: the overlay offers it
+    // the category of a file (or a part of one: its offset) the game reads its sounds from (an audio::SoundCategory, kSoundOther for any other file):
+    // the overlay then offers a volume for each (Settings::volume_*). Null: not sorted, all as the title set them
+    int (*sound_category)(const char* xbox_path, uint64_t offset) = nullptr;  // offset: where in the file the read was
     // the highest frame rate the game's timing holds up at, 0 for none: Pace and the overlay keep under it
     uint32_t max_fps = 0;
     bool ambient_occlusion = false;  // the game's hooks call d3d::Occlusion: the overlay offers it

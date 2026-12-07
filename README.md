@@ -1,3 +1,4 @@
+nofound
 # America's Army: Rise of a Soldier - XBE Recomp
 
 An unofficial native PC port of the original Xbox version of America's Army: Rise of a Soldier, with extended graphics options and other enhancements.
@@ -12,6 +13,8 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 - Put your game files in the `assets` folder. This can be an ISO, or the extracted data files.
 - Run `AARoaS.exe`. The first start compiles the game's code for your PC, this only happens once.
 - Recomp settings can be adjusted in the Settings overlay while the game is running, opened with <kbd>F10</kbd>. They are saved in `settings.toml` beside the exe.
+- Found a bug? Open the Settings overlay (<kbd>F10</kbd>) and click **Bug Report**: it puts a zip with the game's logs, settings and newest crash dump on your Desktop (your Windows user name is taken out of the logs) and opens the project's GitHub issue page. Attach the zip there and say what happened. After a crash, the game offers to make the report itself.
+- **Quit Game** in the Settings overlay closes the game (click it twice to confirm).
 
 ## Features
 
@@ -39,6 +42,7 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 
 ### Audio
 - **Output** - Automatic, Stereo, 5.1 Surround or Mono.
+- **Volume** - Separate Effects, Ambient, Voice and Music volumes, from 0 to 100%. Ambient covers each map's background, such as rain and birds.
 
 ### General
 - **Skip Intros** - Skips the logo and rating movies at start up. The Roles films and the Extras screen's films still play.

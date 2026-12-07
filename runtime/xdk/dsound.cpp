@@ -243,6 +243,7 @@ struct Voice {
     int32_t bin_mb[32] = {};  // by mix bin
     std::vector<float> curve;  // rolloff
     bool is3d = false;
+    int category = 0;  // audio::SoundCategory of its data this block (SoundCategoryOf), counted by F9
     uint32_t mode = 0;  // DS3DMODE: 1 head relative, 2 disabled
     float p[3] = {}, min_dist = 1, max_dist = 1e9f;
     Gains gain = {};  // the last block's gains, the next block ramps from them
@@ -708,11 +709,27 @@ float DryGain(const Voice& v) {
     return g;
 }
 
+// the overlay's volume for each sound category this block (audio::SoundLevel, read once a block in Render)
+float g_level[audio::kSoundCategories] = {1, 1, 1, 1, 1, 1};
+
+// a voice's sound category: the file its data was read from (audio::SoundDataCategory), as the game sorted it
+int SoundCategoryOf(const Voice& v) {
+    if (v.mixin || !audio::SortsSounds()) return audio::kSoundOther;
+    uint32_t addr = v.stream ? (v.packets.empty() ? 0 : v.packets.front().data) : v.data + v.play_start;
+    return addr ? audio::SoundDataCategory(addr) : audio::kSoundOther;
+}
+
 // adds the voice to the bins, frames of kBins interleaved, its levels ramped across the block; with sub, its dry
 // sound to that submix's input as well. A submix reads its input in place of data.
 void MixVoice(Voice& v, float* bins, uint32_t frames, Voice* sub = nullptr) {
     Place at = Locate(v);
     Gains target = Levels(v, at);
+    // the overlay's volume for its kind of sound (the Audio sliders), on every bin: its sends go with it
+    v.category = SoundCategoryOf(v);
+    float level = g_level[v.category];
+    if (level != 1.0f)
+        for (auto& row : target.bin)
+            for (float& x : row) x *= level;
     float itd = Itd(at.azimuth);
     if (!v.has_gain) {
         v.gain = target;
@@ -728,7 +745,7 @@ void MixVoice(Voice& v, float* bins, uint32_t frames, Voice* sub = nullptr) {
         if (lane.row < kMaxChannels) read |= 1u << lane.row;
     }
     uint32_t sub_channels = sub ? std::max<uint32_t>(std::min<uint32_t>(sub->channels, kMaxChannels), 1) : 0;
-    float dry_to = sub ? DryGain(v) : 0;
+    float dry_to = sub ? DryGain(v) * level : 0;
     if (!v.has_dry) v.dry = dry_to;
     float dry_step = (dry_to - v.dry) / float(frames);
     if (sub) read |= (1u << channels) - 1;
@@ -788,6 +805,8 @@ void Render(float* out, uint32_t frames) {
         v.sub_in.assign(size_t(frames) * std::max<uint32_t>(std::min<uint32_t>(v.channels, kMaxChannels), 1), 0.0f);
         v.fed = false;
     }
+    for (int c = 0; c < audio::kSoundCategories; c++) g_level[c] = audio::SoundLevel(c);
+    dsp::SetReverbLevel(g_level[audio::kSoundReverb]);
     for (auto& [obj, v] : g_voices) {
         if (v.mixin || v.paused || v.sync || (!v.stream && !v.playing)) continue;
         Voice* sub = nullptr;
@@ -1010,6 +1029,17 @@ void DumpRecentSound() {
     }
     LOGR("sound: now %u buffers (%u playing, %u of them looping), %u streams (%u with packets queued)", buffers, playing,
          looping, streams, fed);
+    if (audio::SortsSounds()) {  // what is playing now, by the overlay's volume categories
+        uint32_t by[audio::kSoundCategories] = {};
+        for (const auto& [obj, v] : g_voices)
+            if (!v.mixin && (v.stream ? !v.packets.empty() : v.playing)) by[SoundCategoryOf(v)]++;
+        std::string text;
+        for (int c = 0; c < audio::kSoundCategories; c++)
+            if (by[c]) text += " " + std::to_string(by[c]) + " " + audio::SoundCategoryName(c) + " at " + std::to_string(int(g_level[c] * 100 + 0.5f)) + "%";
+        LOGR("sound: playing by category:%s", text.empty() ? " none" : text.c_str());
+        LOGR("sound: the reverb's loudest since the last F9: %.4f (1 full scale), its level %.0f%%", dsp::ReverbPeak(),
+             g_level[audio::kSoundReverb] * 100.0f);
+    }
     LOGR("sound: the last sound events, oldest first");
     for (size_t i = 0; i < g_sound_events.size(); i++) {
         const SoundEvent& e = g_sound_events[(g_sound_next + i) % g_sound_events.size()];
@@ -1169,6 +1199,11 @@ HLE_STDCALL(IDirectSound_SetI3DL2Listener, 3) {
     }
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     dsp::SetListener(p);
+    static int told = 0;  // what reverb the game asks for: its first settings (room and reverb in mB, -10000 silent)
+    if (told < 12) {
+        told++;
+        LOGR("dsound: I3DL2 listener: room %.0f, room HF %.0f, decay %.2f s, reflections %.0f, reverb %.0f", p[0], p[1], p[3], p[5], p[7]);
+    }
     return 0;
 }
 HLE_STDCALL(IDirectSound_SetPosition, 5) {

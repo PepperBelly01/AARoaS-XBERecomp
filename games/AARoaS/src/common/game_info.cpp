@@ -1,4 +1,8 @@
+#include <cctype>
+#include <string>
+#include <string_view>
 #include "app/app.h"
+#include "audio/audio.h"
 
 // The game draws 4:3 only, whatever the console reports: pillarboxed by default rather than stretched. The settings
 // file's aspect still wins, it loads after this.
@@ -8,6 +12,35 @@ void PatchUserIni();  // mouse.cpp: the game's mouse acceleration and smoothing 
 bool PatchGameText(const char* path, std::vector<uint8_t>& data);  // text.cpp
 void StancePad(int port, input::Pad& pad);  // stance.cpp
 extern bool g_look_spring_applied;  // mouse.cpp
+
+// the overlay's Audio volumes (audio/audio.h): the wave banks in SoundsXBox say what a sound is. Voices: the
+// instructors (I-*) and each mission's dialogue, named by role and mission number (AR1_, FTLR2_, G3_, R1_, S2_, SF1_,
+// SFZ1_...); music: MUSIC and STINGERS; ambient: each level's background (L-*); effects: the shared sounds (S-*:
+// weapons, explosions, aircraft, foley, the menu), each level's one-shots (OS-*) and SFX_STREAMED (flybys, trucks).
+// MUSIC.xwb also holds each map's background (rain, birds: the L-* banks are only short extras such as ROOF_RAIN;
+// user, 2026-12-07): its waves are in the order of MUSIC.xsb's cue names, 0 ANOTHERWORLD, 1-27 the A_ ambiences
+// (A_AMBUSH to A_TUNNEL, all 22050 Hz), 28 on the songs. Waves 1-27 are file bytes 0x800 + 5695488 up to 0x800 +
+// 64049152 (the bank's entry table: data at 0x800, wave 1 at 5695488, wave 28 at 64049152)
+static int SoundCategory(const char* path, uint64_t offset) {
+    std::string_view p(path);
+    size_t slash = p.find_last_of("\\/");
+    std::string name(slash == std::string_view::npos ? p : p.substr(slash + 1));
+    for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+    if (name.size() < 4 || name.compare(name.size() - 4, 4, ".xwb") != 0) return audio::kSoundOther;
+    auto is = [&](std::string_view prefix) { return name.compare(0, prefix.size(), prefix) == 0; };
+    if (is("i-")) return audio::kSoundVoice;
+    if (is("l-")) return audio::kSoundAmbient;
+    if (is("s-") || is("os-") || is("sfx_")) return audio::kSoundEffects;
+    if (name == "music.xwb" && offset >= 0x800 + 5695488ull && offset < 0x800 + 64049152ull) return audio::kSoundAmbient;
+    if (is("music") || is("stingers")) return audio::kSoundMusic;
+    size_t letters = 0;
+    while (letters < name.size() && std::isalpha(static_cast<unsigned char>(name[letters]))) letters++;
+    std::string_view role = std::string_view(name).substr(0, letters);
+    if (letters < name.size() && std::isdigit(static_cast<unsigned char>(name[letters])) &&
+        (role == "ar" || role == "ftlr" || role == "g" || role == "r" || role == "s" || role == "sf" || role == "sfz"))
+        return audio::kSoundVoice;
+    return audio::kSoundOther;
+}
 
 // America's Army: Rise of a Soldier (Xbox, USA). XDK 5849, Unreal Engine 2 based.
 const app::GameInfo app::kGame = {
@@ -24,6 +57,7 @@ const app::GameInfo app::kGame = {
     .fov = 75,  // the player camera's angle (widescreen.cpp)
     .screen_2d = true,
     .skip_intros = true,  // intro.cpp
+    .sound_category = SoundCategory,  // the overlay's volumes, above
     .max_fps = 0,  // any: the recoil, sway and aim lock step at the game's 30 Hz (recoil.cpp)
     .ambient_occlusion = true,  // widescreen.cpp
     // the controller as xboxuser.ini binds it: A Action, B _Command, X Reload, Y _Weapon, Black _DisplayMap,

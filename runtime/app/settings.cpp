@@ -133,6 +133,12 @@ void Load() {
     s.texture_dump_format = std::min(t["texture_dump_format"].value_or(s.texture_dump_format), 1u);
     s.join_ip = t["join_ip"].value_or(s.join_ip);
     s.audio_output = std::min(t["audio_output"].value_or(s.audio_output), audio::kOutputMono);
+    const std::pair<const char*, uint32_t*> volumes[] = {{"volume_effects", &s.volume_effects},
+                                                         {"volume_ambient", &s.volume_ambient},
+                                                         {"volume_voice", &s.volume_voice},
+                                                         {"volume_music", &s.volume_music}};
+    for (auto [key, v] : volumes)
+        *v = std::min(t[key].value_or(*v), 100u) / 5 * 5;
     for (const Option& o : kGame.options) {
         if (o.flag) *o.flag = t[o.key].value_or(*o.flag);
         else *o.value = t[o.key].value_or(*o.value);
@@ -188,7 +194,11 @@ toml::table Table() {
                   {"dump_textures", s.dump_textures},
                   {"texture_dump_format", int64_t(s.texture_dump_format)},
                   {"join_ip", s.join_ip},
-                  {"audio_output", int64_t(s.audio_output)}};
+                  {"audio_output", int64_t(s.audio_output)},
+                  {"volume_effects", int64_t(s.volume_effects)},
+                  {"volume_ambient", int64_t(s.volume_ambient)},
+                  {"volume_voice", int64_t(s.volume_voice)},
+                  {"volume_music", int64_t(s.volume_music)}};
     for (const Option& o : kGame.options) {
         if (o.flag) t.insert(o.key, *o.flag);
         else t.insert(o.key, int64_t(*o.value));
