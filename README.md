@@ -83,7 +83,7 @@ Set in `settings.toml` (`custom_textures`, `dump_textures`, `texture_dump_format
 - **GPU** with support for Direct3D 12
 
 ### Steam Deck
-- Runs on Steam Deck through Proton (add `AARoaS.exe` as a non-Steam game and force a Proton version), in 16:9 or 4:3, letterboxed for both.
+- Runs on Steam Deck through Proton (add `AARoaS.exe` as a non-Steam game and force a Proton version), in 16:10.
 
 ## Building
 
