@@ -1,4 +1,3 @@
-nofound
 # America's Army: Rise of a Soldier - XBE Recomp
 
 An unofficial native PC port of the original Xbox version of America's Army: Rise of a Soldier, with extended graphics options and other enhancements.
